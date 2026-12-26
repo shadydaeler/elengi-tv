@@ -1,0 +1,63 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Ship the same notices with standalone APKs and source distributions.
+def licenseAssets = tasks.register('collectLicenseAssets', Sync) {
+    from(rootProject.projectDir) {
+        include 'LICENSE', 'FONT-LICENSE-*.txt', 'ICONS-LICENSE-*.txt'
+        into 'licenses'
+    }
+    into layout.buildDirectory.dir('generated/licenseAssets')
+}
+
+android {
+    namespace 'com.gathin.tvhome'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'tv.elengi.launcher'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0.0'
+        manifestPlaceholders = [bootListing: providers.gradleProperty('bootListing').getOrElse('false')]
+    }
+
+    sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/licenseAssets'))
+
+    buildTypes {
+        debug {
+            applicationIdSuffix '.debug'
+        }
+        release {
+            // R8 strips and optimises the code (AndroidX included): smaller APK, faster start on a slow TV CPU.
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            // Sign the optimized APK outside Gradle. See docs/RELEASING.md.
+        }
+    }
+
+    packagingOptions {
+        resources {
+            // Kotlin metadata pulled in by AndroidX's dependencies. This launcher is plain Java and never reads it;
+            // leaving it out saves about 14 KB of every install.
+            excludes += ['kotlin/**', 'META-INF/*.version', 'META-INF/*.kotlin_module', 'DebugProbesKt.bin']
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+tasks.named('preBuild').configure { dependsOn licenseAssets }
+
+dependencies {
+    implementation 'androidx.recyclerview:recyclerview:1.3.2'
+    implementation 'androidx.dynamicanimation:dynamicanimation:1.0.0'
+    // Test only (never in the APK): plain JVM tests for the module card validators, src/test.
+    testImplementation 'junit:junit:4.13.2'
+}

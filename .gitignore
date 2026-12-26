@@ -1,0 +1,31 @@
+# Android Studio and local SDK
+.idea/
+*.iml
+local.properties
+.gradle/
+**/build/
+**/.cxx/
+**/.externalNativeBuild/
+captures/
+**/release/
+!app/src/release/
+
+# Signing and local credentials
+*.keystore
+*.jks
+*.p12
+*.pem
+*.key
+*.properties.local
+keystore.properties
+signing.properties
+.env
+.env.*
+adbkey*
+*.apk
+*.aab
+*.idsig
+dist/
+*.log
+.DS_Store
+Thumbs.db
