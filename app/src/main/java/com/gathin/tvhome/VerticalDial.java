@@ -56,6 +56,17 @@ final class VerticalDial extends View {
     private final Rect saved = new Rect();
     private final Path path = new Path();
     private final ValueAnimator motion = new ValueAnimator();
+    private final ValueAnimator opening = ValueAnimator.ofFloat(0f, 1f);
+    private final RectF launchBounds = new RectF();
+    private BitmapShader launchArt;
+    private final Matrix launchMatrix = new Matrix();
+    private final Paint launchPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private boolean launchIcon;
+    private Bitmap launchScene;
+    private final Paint scenePaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private String launchKey;
+    private float launchProgress;
+    private final Runnable resetOpening = this::cancelOpening;
     private final boolean animate;
     private final Runnable minute = this::tick;
     private final Paint clockPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -86,7 +97,7 @@ final class VerticalDial extends View {
     private final Runnable warm = new Runnable() {
         @Override public void run() {
             if (!isShown() || warmIndex >= Math.min(COLS * VISIBLE_ROWS, order.size())) return;
-            if (!motion.isRunning() && !expand.isRunning() && previous == null) {
+            if (!motion.isRunning() && !expand.isRunning() && launchArt == null && previous == null) {
                 int pos = order.get(warmIndex++);
                 if (apps.artworkAt(pos) != null) {
                     tileImage(pos, true);
@@ -99,6 +110,7 @@ final class VerticalDial extends View {
     };
 
     void clearImages() {
+        launchScene = null;
         removeCallbacks(warm);
         backgrounds.evictAll();
         tiles.evictAll();
@@ -132,6 +144,7 @@ final class VerticalDial extends View {
     private final Paint backgroundPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final RectF stage = new RectF(0, 0, 1280, 720);
     private static final int COLS = 4, VISIBLE_ROWS = 3, DIAL_X = 1020, DIAL_Y = 225;
+    private static final int GRID_FOCUS_WIDTH = 284, DIAL_WIDTH = 390, DIAL_HEIGHT = 186;
     private int scrollDirection = 1;
 
     VerticalDial(Context context, AppAdapter apps, boolean animate, View... buttons) {
@@ -145,6 +158,23 @@ final class VerticalDial extends View {
         };
         layoutToolIcons();
         this.animate = animate;
+        opening.setDuration(420);
+        opening.setInterpolator(new android.view.animation.PathInterpolator(.24f, .06f, .28f, 1f));
+        opening.addUpdateListener(a -> {
+            launchProgress = (float) a.getAnimatedValue();
+            invalidate();
+            // Let Android start the task while the last part of the zoom settles.
+            if (launchKey != null && launchProgress >= .92f) {
+                int pos = apps.positionOf(launchKey);
+                launchKey = null;
+                if (pos < 0 || !hasWindowFocus()) {
+                    cancelOpening();
+                    return;
+                }
+                postDelayed(resetOpening, 1200);
+                apps.launchAt(pos, true);
+            }
+        });
         state = context.getSharedPreferences("vertical_dial", Context.MODE_PRIVATE);
         regular = getResources().getFont(R.font.montserrat_medium);
         networkPaint.setTypeface(regular);
@@ -192,6 +222,7 @@ final class VerticalDial extends View {
             tick();
             restartNetworkScroll();
         } else {
+            cancelOpening();
             removeCallbacks(redrawNetwork);
             removeCallbacks(finishNetworkScroll);
             removeCallbacks(minute);
@@ -201,6 +232,7 @@ final class VerticalDial extends View {
     }
 
     @Override protected void onDetachedFromWindow() {
+        cancelOpening();
         removeCallbacks(redrawNetwork);
         removeCallbacks(finishNetworkScroll);
         removeCallbacks(minute);
@@ -212,6 +244,7 @@ final class VerticalDial extends View {
     }
 
     void refresh() {
+        cancelOpening();
         flushSelection();
         motion.cancel();
         offset = 0;
@@ -256,6 +289,7 @@ final class VerticalDial extends View {
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
         if (!focused) {
+            if (launchKey != null) cancelOpening();
             cancelPress();
             flushSelection();
         }
@@ -332,6 +366,7 @@ final class VerticalDial extends View {
     }
 
     void returnHome() {
+        cancelOpening();
         cancelPress();
         if (edit == MOVE) saveOrder();
         edit = BROWSE;
@@ -442,6 +477,10 @@ final class VerticalDial extends View {
 
     boolean handle(KeyEvent event) {
         int key = event.getKeyCode();
+        if (launchArt != null) {
+            if (key == KeyEvent.KEYCODE_BACK && launchKey != null) cancelOpening();
+            return true;
+        }
         boolean ok = key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER
                 || key == KeyEvent.KEYCODE_NUMPAD_ENTER;
         // Consume Menu outside All apps too: the hidden stock layout also handles it.
@@ -461,7 +500,7 @@ final class VerticalDial extends View {
                     zone = GRID;
                     animateGrid();
                     update(false);
-                } else apps.launchAt(at(0));
+                } else openApp(at(0));
             }
             return true;
         }
@@ -571,7 +610,7 @@ final class VerticalDial extends View {
         int key = 2 * pos + (grid ? 1 : 0);
         Bitmap cached = tiles.get(key);
         if (cached != null) return cached;
-        int width = grid ? 256 : 390, height = grid ? 144 : 186;
+        int width = grid ? 256 : DIAL_WIDTH, height = grid ? 144 : DIAL_HEIGHT;
         Bitmap result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         Canvas target = new Canvas(result);
         Drawable art = apps.artworkAt(pos);
@@ -614,10 +653,117 @@ final class VerticalDial extends View {
         canvas.drawBitmap(image, null, box, imagePaint);
     }
 
+    private void openApp(int pos) {
+        Drawable art = apps.artworkAt(pos);
+        if (!animate || !ValueAnimator.areAnimatorsEnabled() || art == null
+                || art.getIntrinsicWidth() <= 0 || art.getIntrinsicHeight() <= 0) {
+            apps.launchAt(pos, false);
+            return;
+        }
+        motion.cancel();
+        expand.cancel();
+        float cx, cy, w, h;
+        if (zone == GRID) {
+            int row = Math.min(index / COLS, VISIBLE_ROWS - 1);
+            cx = gridX(index) + stage.width() * (1 - expansion);
+            cy = gridY(row);
+            w = GRID_FOCUS_WIDTH;
+            h = w * 9 / 16;
+        } else {
+            cx = DIAL_X - stage.width() * expansion;
+            cy = dialY(offset);
+            float scale = dialScale(offset);
+            w = DIAL_WIDTH * scale;
+            h = DIAL_HEIGHT * scale;
+        }
+        launchBounds.set(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2);
+        // Freeze the outgoing UI once. It only shrinks and fades during the zoom.
+        if (launchScene == null) launchScene = Bitmap.createBitmap(800, 450, Bitmap.Config.ARGB_8888);
+        Canvas scene = new Canvas(launchScene);
+        scene.scale(launchScene.getWidth() / stage.width(), launchScene.getHeight() / stage.height());
+        drawScene(scene);
+        launchScene.prepareToDraw();
+        prepareOpening(art);
+        launchKey = apps.keyAt(pos);
+        opening.start();
+    }
+
+    private void cancelOpening() {
+        if (launchArt == null) return;
+        removeCallbacks(resetOpening);
+        opening.cancel();
+        launchKey = null;
+        launchArt = null;
+        launchPaint.setShader(null);
+        launchProgress = offset = 0;
+        expansion = zone == GRID ? 1 : 0;
+        invalidate();
+    }
+
+    // Rasterize once at banner resolution. The GPU can then draw a single rounded
+    // rectangle without rebuilding a full-screen clip mask on every frame.
+    private static final int ART_WIDTH = 480, ART_HEIGHT = 270;
+
+    private void prepareOpening(Drawable art) {
+        Bitmap texture = Bitmap.createBitmap(ART_WIDTH, ART_HEIGHT, Bitmap.Config.ARGB_8888);
+        Canvas target = new Canvas(texture);
+        target.drawColor(0xff18191f);
+        float ratio = art.getIntrinsicWidth() / (float) art.getIntrinsicHeight();
+        launchIcon = ratio <= 1.25f;
+        float h = launchIcon ? ART_HEIGHT * .76f : Math.max(ART_HEIGHT, ART_WIDTH / ratio);
+        float w = h * ratio;
+        art.copyBounds(saved);
+        art.setBounds(Math.round((ART_WIDTH - w) / 2), Math.round((ART_HEIGHT - h) / 2),
+                Math.round((ART_WIDTH + w) / 2), Math.round((ART_HEIGHT + h) / 2));
+        art.draw(target);
+        art.setBounds(saved);
+        launchArt = new BitmapShader(texture, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+        launchPaint.setShader(launchArt);
+    }
+
+    private void drawOpening() {
+        float t = launchProgress;
+        // Lead with the horizontal edges. The height and corners catch up as the
+        // card settles, while the artwork keeps its aspect ratio throughout.
+        float stretch = t * (1 - t);
+        float x = t + .26f * stretch, y = t - .18f * stretch;
+        float left = launchBounds.left * (1 - x), top = launchBounds.top * (1 - y);
+        float w = launchBounds.width() * (1 - x) + stage.width() * x;
+        float h = launchBounds.height() * (1 - y) + stage.height() * y;
+        float radius = launchBounds.height() * .16f * (1 - t * t) + 100 * stretch;
+        float scale = launchIcon ? launchBounds.height() * (1 + .6f * t) / ART_HEIGHT
+                : Math.max(w / ART_WIDTH, h / ART_HEIGHT);
+        launchMatrix.setScale(scale, scale);
+        launchMatrix.postTranslate(left + (w - ART_WIDTH * scale) / 2, top + (h - ART_HEIGHT * scale) / 2);
+        launchArt.setLocalMatrix(launchMatrix);
+        canvas.drawColor(0xff080910);
+        // Finish fading the scene before the artwork becomes translucent.
+        final float handoff = .64f;
+        if (launchScene != null && t < handoff) {
+            float inset = .075f * t;
+            box.set(launchBounds.centerX() * inset, launchBounds.centerY() * inset,
+                    stage.width() - (stage.width() - launchBounds.centerX()) * inset,
+                    stage.height() - (stage.height() - launchBounds.centerY()) * inset);
+            scenePaint.setAlpha(Math.round(255 * (1 - ease(t / handoff))));
+            canvas.drawBitmap(launchScene, null, box, scenePaint);
+        }
+        launchPaint.setAlpha(255 - Math.round(200 * ease((t - handoff) / (1 - handoff))));
+        canvas.drawRoundRect(left, top, left + w, top + h, radius, radius, launchPaint);
+    }
+
     @Override protected void onDraw(Canvas c) {
-        canvas = c;
         c.save();
         c.scale(getWidth()/1280f, getHeight()/720f);
+        if (launchArt != null) {
+            canvas = c;
+            drawOpening();
+            canvas = null;
+        } else drawScene(c);
+        c.restore();
+    }
+
+    private void drawScene(Canvas c) {
+        canvas = c;
         if (backdrop == null) c.drawColor(0xff080910);
         else {
             float t = fadeProgress();
@@ -638,6 +784,7 @@ final class VerticalDial extends View {
         }
 
         // Slide both pages over the shared backdrop, including the Home controls.
+        c.save();
         c.translate(-stage.width() * expansion, 0);
         if (expansion < 1f) drawHome();
         if (expansion > 0f && !order.isEmpty()) {
@@ -782,6 +929,9 @@ final class VerticalDial extends View {
         canvas.drawLine(1259, DIAL_Y, 1250, DIAL_Y + 10, paint);
     }
 
+    private static float gridX(int i) { return 190 + 300 * (i % COLS); }
+    private static float gridY(int row) { return 158 + 209 * row; }
+
     private void drawGrid() {
         int start = Math.max(0, index / COLS - VISIBLE_ROWS + 1) * COLS;
         int end = Math.min(order.size(), start + COLS * VISIBLE_ROWS);
@@ -804,8 +954,8 @@ final class VerticalDial extends View {
         paint.setTextAlign(Paint.Align.CENTER);
         for (int i = start; i < end; i++) {
             boolean focus = index == i;
-            float cx = 190 + 300*(i % COLS), cy = 158 + 209*((i - start) / COLS);
-            float width = focus ? 284 : 272;
+            float cx = gridX(i), cy = gridY((i - start) / COLS);
+            float width = focus ? GRID_FOCUS_WIDTH : 272;
             if (focus && edit == MOVE) panel(cx-150, cy-88, 300, 176, 31, 0xff50cfcc);
             tile(order.get(i), cx, cy, width, width * 9 / 16, focus);
             if (edit == SELECT || edit == OPTIONS || !visible.contains(i)) {
@@ -892,6 +1042,14 @@ final class VerticalDial extends View {
         }
     }
 
+    private static float dialY(float d) {
+        return DIAL_Y + 194 * d - 30 * Math.max(0, d - 1);
+    }
+
+    private static float dialScale(float d) {
+        return 1 - .20f * Math.min(1, Math.abs(d)) - .12f * Math.max(0, d - 1);
+    }
+
     private void drawDial() {
         panel(61, DIAL_Y - 93, 10, 20, 5, androidx.core.graphics.ColorUtils.blendARGB(fromAccent, accent, fadeProgress()));
         text("YOUR APPS", 84, DIAL_Y - 77, 15, 140, 0xddffffff, true);
@@ -904,14 +1062,14 @@ final class VerticalDial extends View {
             float d = delta + offset;
             if (d <= -1 || d >= slots) continue;
             float depth = Math.max(0, d);
-            float scale = 1 - .20f * Math.min(1, Math.abs(d)) - .12f * Math.max(0, depth - 1);
-            float y = DIAL_Y + 194 * d - 30 * Math.max(0, depth - 1);
+            float scale = dialScale(d);
+            float y = dialY(d);
             float parentOpacity = opacity;
             opacity *= (1 - .32f * Math.min(2, depth)) * ease(1 + d) * ease(slots - d);
             canvas.save();
             canvas.translate(DIAL_X, y);
             canvas.scale(scale, scale);
-            tile(at(delta), 0, 0, 390, 186, delta == 0 && zone == DIAL);
+            tile(at(delta), 0, 0, DIAL_WIDTH, DIAL_HEIGHT, delta == 0 && zone == DIAL);
             canvas.restore();
             opacity = parentOpacity;
         }
