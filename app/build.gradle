@@ -37,6 +37,12 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             // Sign the optimized APK outside Gradle. See docs/RELEASING.md.
         }
+        // Update the original development launcher with its existing signing identity.
+        personal {
+            initWith release
+            signingConfig signingConfigs.debug
+            matchingFallbacks = ['release']
+        }
     }
 
     packagingOptions {
@@ -50,6 +56,16 @@ android {
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType('personal')) { variant ->
+        variant.applicationId.set('com.gathin.tvhome')
+        variant.outputs.each { output ->
+            output.versionCode.set(17)
+            output.versionName.set('3.8')
+        }
     }
 }
 
