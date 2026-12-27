@@ -14,6 +14,7 @@ First standalone Elengi TV release candidate, based on the Android launcher from
 
 ### Packaging
 
+- Added a desktop ADB installer with optional Home replacement, guarded stock launcher disabling and rollback.
 - Separate release and debug application IDs allow side-by-side installation with the development launcher.
 - The app runs offline. Release builds require a maintainer signature.
 

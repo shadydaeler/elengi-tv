@@ -33,6 +33,16 @@ The selected app stays at the top of the dial. Two previews show what comes next
 
 Home follows the order in All apps. Unchecking an app removes it from the dial and keeps it in All apps. If you uncheck everything, hold OK on Home to choose apps again.
 
+## Make Elengi TV your Home screen
+
+Install a signed APK and set it as the default Home app from your computer. Replace `SERIAL` with your TV's entry from `adb devices`.
+
+```sh
+python3 tools/install.py --serial SERIAL --apk elengi-tv-1.0.0.apk --replace-home
+```
+
+The installer saves the previous Home and checks that Elengi TV opens. See [replacement and recovery](docs/INSTALL.md#replace-the-default-home-app) for the optional stock launcher disable mode, debug builds and the restore command.
+
 ## Build your own
 
 Install JDK 17, Android SDK Platform 34 and Build Tools 34.0.0. Open the repository root in Android Studio or set `ANDROID_HOME` to your SDK directory.

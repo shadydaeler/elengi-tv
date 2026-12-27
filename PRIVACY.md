@@ -8,6 +8,8 @@ The launcher reads installed app labels and artwork to build the grid and calcul
 
 Clearing the launcher’s app storage resets its preferences and history. This also removes your custom layout. Android backup is disabled for the launcher.
 
+The optional desktop installer stores the previous Home component and restore mode under `~/.elengi-tv/` on your computer. Its filename uses a device identifier to match the TV across network changes. Keep recovery files private.
+
 ## Android permissions
 
 - Network and Wi-Fi state support connectivity indicators. Android can require location access to display a Wi-Fi name. The standalone installer does not grant location access.
