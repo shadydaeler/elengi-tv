@@ -21,7 +21,9 @@ import java.util.List;
 @android.annotation.SuppressLint("ViewConstructor") // Constructed directly with the live app adapter.
 final class VerticalDial extends View {
     private static final int TOOLS_X = 200, TOOLS_Y = 36, TOOL_SIZE = 44, TOOL_STEP = 56;
-    private static final int WIFI_WIDTH = 204, LABEL_X = 42, LABEL_WIDTH = WIFI_WIDTH - LABEL_X - 16;
+    private static final int MAX_WIFI_WIDTH = 204, LABEL_X = 42, LABEL_END_PADDING = 16;
+    private static final int MAX_LABEL_WIDTH = MAX_WIFI_WIDTH - LABEL_X - LABEL_END_PADDING;
+    private int wifiWidth = TOOL_SIZE;
     private final TextPaint networkPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private String networkLabel = "", networkPreview = "";
     private float networkOverflow;
@@ -32,8 +34,15 @@ final class VerticalDial extends View {
         invalidate();
     };
 
-    private static int toolX(int index) {
-        return TOOLS_X + TOOL_STEP * index + (index == 0 ? 0 : WIFI_WIDTH - TOOL_SIZE);
+    private int toolX(int index) {
+        return TOOLS_X + TOOL_STEP * index + (index == 0 ? 0 : wifiWidth - TOOL_SIZE);
+    }
+
+    private void layoutToolIcons() {
+        for (int i = 0; i < toolIcons.length; i++) {
+            int x = toolX(i);
+            toolIcons[i].setBounds(x + 10, TOOLS_Y + 10, x + TOOL_SIZE - 10, TOOLS_Y + TOOL_SIZE - 10);
+        }
     }
     private static final int DIAL = 0, GRID = 1, BAR = 2;
     private static final String[] TOOLS = {"Wi-Fi", "Inputs", "Settings"};
@@ -133,10 +142,7 @@ final class VerticalDial extends View {
                 context.getDrawable(R.drawable.ic_input).mutate(),
                 context.getDrawable(R.drawable.ic_settings).mutate()
         };
-        for (int i = 0; i < toolIcons.length; i++) {
-            int x = toolX(i);
-            toolIcons[i].setBounds(x + 10, TOOLS_Y + 10, x + TOOL_SIZE - 10, TOOLS_Y + TOOL_SIZE - 10);
-        }
+        layoutToolIcons();
         this.animate = animate;
         state = context.getSharedPreferences("vertical_dial", Context.MODE_PRIVATE);
         regular = getResources().getFont(R.font.montserrat_medium);
@@ -677,8 +683,13 @@ final class VerticalDial extends View {
     void setNetworkLabel(String label) {
         if (networkLabel.equals(label)) return;
         networkLabel = label;
-        networkPreview = TextUtils.ellipsize(label, networkPaint, LABEL_WIDTH, TextUtils.TruncateAt.END).toString();
-        networkOverflow = networkPaint.measureText(label) - LABEL_WIDTH;
+        float labelWidth = networkPaint.measureText(label);
+        wifiWidth = LABEL_X + Math.min(MAX_LABEL_WIDTH, (int) Math.ceil(labelWidth)) + LABEL_END_PADDING;
+        layoutToolIcons();
+        networkOverflow = labelWidth - MAX_LABEL_WIDTH;
+        networkPreview = networkOverflow > 0
+                ? TextUtils.ellipsize(label, networkPaint, MAX_LABEL_WIDTH, TextUtils.TruncateAt.END).toString()
+                : label;
         if (zone == BAR && cursor == 0) setContentDescription(label);
         restartNetworkScroll();
         invalidate();
@@ -712,7 +723,7 @@ final class VerticalDial extends View {
         float duration = networkScrollDuration();
         float distance = networkOverflow * Math.min(1f, elapsed / duration);
         canvas.save();
-        canvas.clipRect(x, TOOLS_Y, x + LABEL_WIDTH, TOOLS_Y + TOOL_SIZE);
+        canvas.clipRect(x, TOOLS_Y, x + MAX_LABEL_WIDTH, TOOLS_Y + TOOL_SIZE);
         canvas.drawText(networkLabel, x - distance, baseline, networkPaint);
         canvas.restore();
         if (elapsed < duration) postInvalidateOnAnimation();
@@ -722,7 +733,7 @@ final class VerticalDial extends View {
         text(getResources().getString(R.string.elengi_name), 60, 68, 26, 125, Color.WHITE, true);
         for (int i = 0; i < buttons.length; i++) {
             boolean active = zone == BAR && cursor == i;
-            panel(toolX(i), TOOLS_Y, i == 0 ? WIFI_WIDTH : TOOL_SIZE, TOOL_SIZE, TOOL_SIZE / 2f,
+            panel(toolX(i), TOOLS_Y, i == 0 ? wifiWidth : TOOL_SIZE, TOOL_SIZE, TOOL_SIZE / 2f,
                     active ? Color.WHITE : 0x1bffffff);
             toolIcons[i].setTint(active ? Color.BLACK : Color.WHITE);
             toolIcons[i].draw(canvas);
