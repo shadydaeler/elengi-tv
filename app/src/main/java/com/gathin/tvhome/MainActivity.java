@@ -966,7 +966,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         getWindow().getDecorView().getViewTreeObserver().addOnGlobalFocusChangeListener(glassFocusListener);
 
         if (getResources().getBoolean(R.bool.vertical_dial)) {
-            dial = new VerticalDial(this, adapter, animations && !reducedMotion, btnInputs, btnWifi, btnSettings);
+            dial = new VerticalDial(this, adapter, animations && !reducedMotion, btnWifi, btnInputs, btnSettings);
             root.setAlpha(0f);
             root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             addContentView(dial, new ViewGroup.LayoutParams(-1, -1));

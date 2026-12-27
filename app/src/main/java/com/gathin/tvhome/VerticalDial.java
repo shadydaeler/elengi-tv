@@ -19,7 +19,7 @@ import java.util.List;
 final class VerticalDial extends View {
     private static final int TOOLS_X = 200, TOOLS_Y = 36, TOOL_SIZE = 44, TOOL_STEP = 56;
     private static final int DIAL = 0, GRID = 1, BAR = 2;
-    private static final String[] TOOLS = {"Inputs", "Wi-Fi", "Settings"};
+    private static final String[] TOOLS = {"Wi-Fi", "Inputs", "Settings"};
     private final AppAdapter apps;
     private final View[] buttons;
     private final Drawable[] toolIcons;
@@ -112,8 +112,8 @@ final class VerticalDial extends View {
         this.apps = apps;
         this.buttons = buttons;
         toolIcons = new Drawable[] {
-                context.getDrawable(R.drawable.ic_input).mutate(),
                 context.getDrawable(R.drawable.ic_wifi).mutate(),
+                context.getDrawable(R.drawable.ic_input).mutate(),
                 context.getDrawable(R.drawable.ic_settings).mutate()
         };
         for (int i = 0; i < toolIcons.length; i++) {
@@ -143,7 +143,7 @@ final class VerticalDial extends View {
 
     void showInputsPopup(android.widget.PopupWindow popup) {
         popup.showAtLocation(this, android.view.Gravity.TOP | android.view.Gravity.START,
-                TOOLS_X * getWidth() / 1280, (TOOLS_Y + TOOL_SIZE + 12) * getHeight() / 720);
+                (TOOLS_X + TOOL_STEP) * getWidth() / 1280, (TOOLS_Y + TOOL_SIZE + 12) * getHeight() / 720);
     }
 
     private void tick() {

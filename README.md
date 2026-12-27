@@ -23,7 +23,7 @@ The selected app stays at the top of the dial. Two previews show what comes next
 | --- | --- | --- |
 | Home | Up / Down | Cycle through your selected apps |
 | Home | OK | Launch the selected app |
-| Home | Left | Focus Inputs, Wi-Fi and Settings |
+| Home | Left | Focus Wi-Fi, Inputs and Settings |
 | Toolbar | Left / Right, then OK | Choose and open a shortcut |
 | Toolbar | Down | Return to the dial |
 | Home | Right | Slide into the 4 × 3 app grid |
