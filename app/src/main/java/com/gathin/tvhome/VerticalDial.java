@@ -149,8 +149,7 @@ final class VerticalDial extends View {
         networkPaint.setTypeface(regular);
         networkPaint.setTextSize(17);
         bold = Typeface.create(regular, Typeface.BOLD);
-        clockPaint.setTypeface(getResources().getFont(R.font.oxanium));
-        clockPaint.setFontVariationSettings("'wght' 500");
+        clockPaint.setTypeface(getResources().getFont(R.font.saira_semicondensed_bold));
         clockPaint.setTextSize(98);
         clockPaint.setTextAlign(Paint.Align.CENTER);
         clockPaint.setColor(Color.WHITE);
@@ -664,7 +663,8 @@ final class VerticalDial extends View {
         float x = 57;
         for (int i = 0; i < clock.length(); i++) {
             float width = i == 2 ? 34 : 54;
-            canvas.drawText(clock, i, i + 1, x + width / 2, 619, clockPaint);
+            // Saira's colon sits at lowercase height. Center it against the taller digits.
+            canvas.drawText(clock, i, i + 1, x + width / 2, i == 2 ? 610 : 619, clockPaint);
             x += width;
         }
         if (!meridiem.isEmpty()) {

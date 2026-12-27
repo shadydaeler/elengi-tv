@@ -7,7 +7,7 @@ Elengi TV builds on [CleanYourTV by Gathin](https://github.com/Gathin23/cleanyou
 | Asset | License |
 | --- | --- |
 | Montserrat | [SIL Open Font License](FONT-LICENSE-MONTSERRAT.txt) |
-| Oxanium | [SIL Open Font License](FONT-LICENSE-OXANIUM.txt) |
+| Saira Semi Condensed Bold | [SIL Open Font License](FONT-LICENSE-SAIRA.txt) |
 | Outfit | [SIL Open Font License](FONT-LICENSE-OFL.txt) |
 | Microsoft Fluent Emoji artwork | [MIT, with asset details](ICONS-LICENSE-FLUENT-EMOJI.txt) |
 
