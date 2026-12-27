@@ -11,7 +11,6 @@ import android.text.TextUtils;
 import android.text.format.DateFormat;
 import android.view.KeyEvent;
 import android.view.View;
-import android.view.animation.DecelerateInterpolator;
 
 import java.util.ArrayList;
 import java.util.Date;
@@ -109,7 +108,9 @@ final class VerticalDial extends View {
     private Bitmap backdrop;
     private Bitmap previous;
     // Blend at texture resolution. A single opaque draw then covers the TV.
-    private final Bitmap blend = Bitmap.createBitmap(96, 54, Bitmap.Config.ARGB_8888);
+    private static final int MESH_W = 96, MESH_H = 54;
+    private static final float[] MESH = buildMesh();
+    private final Bitmap blend = Bitmap.createBitmap(MESH_W, MESH_H, Bitmap.Config.ARGB_8888);
     private final Canvas mixer = new Canvas(blend);
     private String pendingSelection;
     private final Runnable saveSelection = this::persistSelection;
@@ -153,12 +154,13 @@ final class VerticalDial extends View {
         clockPaint.setTextSize(98);
         clockPaint.setTextAlign(Paint.Align.CENTER);
         clockPaint.setColor(Color.WHITE);
-        expand.setInterpolator(new DecelerateInterpolator(1.5f));
+        // The page travels a full screen, so it needs much less overshoot than a tile.
+        expand.setInterpolator(t -> spring(t, 9.8));
         expand.addUpdateListener(a -> {
             expansion = (float) a.getAnimatedValue();
             invalidate();
         });
-        motion.setInterpolator(new android.view.animation.PathInterpolator(.22f, .85f, .28f, 1f));
+        motion.setInterpolator(t -> spring(t, 5.6));
         motion.addUpdateListener(a -> {
             offset = (float) a.getAnimatedValue();
             invalidate();
@@ -340,14 +342,40 @@ final class VerticalDial extends View {
         update(true);
     }
 
-    // Bake the glow into a small opaque image so one alpha blends the whole scene.
+    // Warp four overlapping pools of light once. Every app uses the same contours,
+    // so changing selection only crossfades the tint and never moves the highlights.
+    private static float[] buildMesh() {
+        float[] mesh = new float[MESH_W * MESH_H];
+        for (int y = 0; y < MESH_H; y++) {
+            double v = (y + .5) / MESH_H;
+            for (int x = 0; x < MESH_W; x++) {
+                double u = (x + .5) / MESH_W;
+                double a = u + .09 * Math.sin(5 * v + 2 * u);
+                double b = v + .13 * Math.sin(7 * u - 2 * v);
+                mesh[y * MESH_W + x] = (float) (.15
+                        + .25 * glow((a - .04) / .29, (b - .08) / .32)
+                        + .39 * glow((a - .64) / .30, (b - .06) / .39)
+                        + .32 * glow((a - .22) / .34, (b - .85) / .28)
+                        + .28 * glow((a - .97) / .27, (b - .76) / .38));
+            }
+        }
+        return mesh;
+    }
+
+    private static double glow(double x, double y) {
+        return Math.exp(-x * x - y * y);
+    }
+
     private Bitmap backgroundFor(int position, int color) {
         Bitmap cached = backgrounds.get(position);
         if (cached != null) return cached;
-        Bitmap result = Bitmap.createBitmap(96, 54, Bitmap.Config.ARGB_8888);
-        Canvas c = new Canvas(result);
-        c.scale(result.getWidth() / stage.width(), result.getHeight() / stage.height());
-        c.drawColor(androidx.core.graphics.ColorUtils.blendARGB(0xff080910, color, 0.32f));
+        // Keep bright yellow or green artwork from washing out white text.
+        float gain = 1f - .28f * (float) androidx.core.graphics.ColorUtils.calculateLuminance(color);
+        int[] pixels = new int[MESH.length];
+        for (int i = 0; i < pixels.length; i++) {
+            pixels[i] = androidx.core.graphics.ColorUtils.blendARGB(0xff080910, color, MESH[i] * gain);
+        }
+        Bitmap result = Bitmap.createBitmap(pixels, MESH_W, MESH_H, Bitmap.Config.ARGB_8888);
         backgrounds.put(position, result);
         return result;
     }
@@ -498,7 +526,7 @@ final class VerticalDial extends View {
                 // when the previous transition hasn't reached its destination.
                 scrollDirection = direction;
                 offset += direction;
-                motion.setDuration(Math.round(190 + 120 * Math.min(1f, Math.abs(offset))));
+                motion.setDuration(Math.round(260 + 200 * Math.min(1f, Math.abs(offset))));
                 motion.setFloatValues(offset, 0);
                 motion.start();
             }
@@ -513,7 +541,7 @@ final class VerticalDial extends View {
         expand.cancel();
         float target = zone == GRID ? 1f : 0f;
         if (animate) {
-            expand.setDuration(Math.max(1, Math.round(340 * Math.abs(target - expansion))));
+            expand.setDuration(Math.round(220 + 320 * Math.min(1f, Math.abs(target - expansion))));
             expand.setFloatValues(expansion, target);
             expand.start();
         } else expansion = target;
@@ -620,7 +648,7 @@ final class VerticalDial extends View {
         canvas = null;
     }
 
-    // The backdrop is a uniform tint, so the lens picks up its colour through the fill.
+    // The translucent fill lets the mesh show through the lens.
     private final Paint glass = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Shader glassFill = new LinearGradient(60, 500, 144, 667,
             new int[]{0x38ffffff, 0x16ffffff, 0x09ffffff, 0x21ffffff},
@@ -821,6 +849,17 @@ final class VerticalDial extends View {
         lastOpened = when > 0 ? "Last opened   " + LastOpened.describe(getContext(), when) : "";
     }
 
+    // One damped oscillation, normalized so both endpoints have zero velocity
+    // and the final frame lands exactly on the target.
+    private static float spring(float t, double damping) {
+        if (t <= 0f || t >= 1f) return t;
+        double frequency = 2 * Math.PI;
+        double phase = frequency * t;
+        double response = 1 - Math.exp(-damping * t)
+                * (Math.cos(phase) + damping / frequency * Math.sin(phase));
+        return (float) (response / (1 - Math.exp(-damping)));
+    }
+
     private static float ease(float t) {
         t = Math.max(0f, Math.min(1f, t));
         return t * t * (3f - 2f*t);
@@ -837,7 +876,8 @@ final class VerticalDial extends View {
         if (elapsed >= OUT_MS && !heroTitle.equals(apps.labelAt(at(0)))) selectTitle(at(0));
         float alpha = titleAlpha(elapsed);
         if (alpha < 1f) postInvalidateOnAnimation();
-        float shift = scrollDirection * (elapsed < OUT_MS ? -10 : 18) * (1 - alpha);
+        float shift = elapsed < OUT_MS ? -10 * scrollDirection * (1 - alpha)
+                : 34 * Math.max(-1f, Math.min(1f, offset));
         int white = (Math.round(255 * alpha) << 24) | 0xffffff;
         int muted = (Math.round(190 * alpha) << 24) | 0xffffff;
         float detailsY = DIAL_Y - 1 + shift;
