@@ -5,6 +5,9 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.*;
 import android.graphics.drawable.Drawable;
+import android.os.SystemClock;
+import android.text.TextPaint;
+import android.text.TextUtils;
 import android.text.format.DateFormat;
 import android.view.KeyEvent;
 import android.view.View;
@@ -18,6 +21,20 @@ import java.util.List;
 @android.annotation.SuppressLint("ViewConstructor") // Constructed directly with the live app adapter.
 final class VerticalDial extends View {
     private static final int TOOLS_X = 200, TOOLS_Y = 36, TOOL_SIZE = 44, TOOL_STEP = 56;
+    private static final int WIFI_WIDTH = 204, LABEL_X = 42, LABEL_WIDTH = WIFI_WIDTH - LABEL_X - 16;
+    private final TextPaint networkPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private String networkLabel = "", networkPreview = "";
+    private float networkOverflow;
+    private long scrollStart;
+    private final Runnable redrawNetwork = this::invalidate;
+    private final Runnable finishNetworkScroll = () -> {
+        scrollStart = 0;
+        invalidate();
+    };
+
+    private static int toolX(int index) {
+        return TOOLS_X + TOOL_STEP * index + (index == 0 ? 0 : WIFI_WIDTH - TOOL_SIZE);
+    }
     private static final int DIAL = 0, GRID = 1, BAR = 2;
     private static final String[] TOOLS = {"Wi-Fi", "Inputs", "Settings"};
     private final AppAdapter apps;
@@ -117,12 +134,14 @@ final class VerticalDial extends View {
                 context.getDrawable(R.drawable.ic_settings).mutate()
         };
         for (int i = 0; i < toolIcons.length; i++) {
-            int x = TOOLS_X + TOOL_STEP * i;
+            int x = toolX(i);
             toolIcons[i].setBounds(x + 10, TOOLS_Y + 10, x + TOOL_SIZE - 10, TOOLS_Y + TOOL_SIZE - 10);
         }
         this.animate = animate;
         state = context.getSharedPreferences("vertical_dial", Context.MODE_PRIVATE);
         regular = getResources().getFont(R.font.montserrat_medium);
+        networkPaint.setTypeface(regular);
+        networkPaint.setTextSize(17);
         bold = Typeface.create(regular, Typeface.BOLD);
         clockPaint.setTypeface(getResources().getFont(R.font.oxanium));
         clockPaint.setFontVariationSettings("'wght' 500");
@@ -143,7 +162,7 @@ final class VerticalDial extends View {
 
     void showInputsPopup(android.widget.PopupWindow popup) {
         popup.showAtLocation(this, android.view.Gravity.TOP | android.view.Gravity.START,
-                (TOOLS_X + TOOL_STEP) * getWidth() / 1280, (TOOLS_Y + TOOL_SIZE + 12) * getHeight() / 720);
+                toolX(1) * getWidth() / 1280, (TOOLS_Y + TOOL_SIZE + 12) * getHeight() / 720);
     }
 
     private void tick() {
@@ -162,8 +181,12 @@ final class VerticalDial extends View {
 
     @Override protected void onWindowVisibilityChanged(int visibility) {
         super.onWindowVisibilityChanged(visibility);
-        if (visibility == VISIBLE) tick();
-        else {
+        if (visibility == VISIBLE) {
+            tick();
+            restartNetworkScroll();
+        } else {
+            removeCallbacks(redrawNetwork);
+            removeCallbacks(finishNetworkScroll);
             removeCallbacks(minute);
             removeCallbacks(warm);
             flushSelection();
@@ -171,6 +194,8 @@ final class VerticalDial extends View {
     }
 
     @Override protected void onDetachedFromWindow() {
+        removeCallbacks(redrawNetwork);
+        removeCallbacks(finishNetworkScroll);
         removeCallbacks(minute);
         removeCallbacks(warm);
         motion.cancel();
@@ -376,7 +401,7 @@ final class VerticalDial extends View {
             removeCallbacks(saveSelection);
             postDelayed(saveSelection, 450);
         }
-        String label = zone == BAR ? TOOLS[cursor] : order.isEmpty() ? "Settings"
+        String label = zone == BAR ? (cursor == 0 ? networkLabel : TOOLS[cursor]) : order.isEmpty() ? "Settings"
                 : apps.labelAt(at(0));
         setContentDescription(label);
         invalidate();
@@ -448,11 +473,13 @@ final class VerticalDial extends View {
             } else index = target;
         } else if (zone == BAR) {
             if (key == KeyEvent.KEYCODE_DPAD_LEFT && cursor > 0) cursor--;
+            if (key == KeyEvent.KEYCODE_DPAD_LEFT && cursor == 0) restartNetworkScroll();
             if (key == KeyEvent.KEYCODE_DPAD_RIGHT && ++cursor >= buttons.length) zone = DIAL;
             if (key == KeyEvent.KEYCODE_DPAD_DOWN) zone = DIAL;
         } else if (key == KeyEvent.KEYCODE_DPAD_LEFT) {
             zone = BAR;
             cursor = 0;
+            restartNetworkScroll();
         } else if (key == KeyEvent.KEYCODE_DPAD_RIGHT && !order.isEmpty()) {
             zone = GRID;
         } else if (!order.isEmpty()) {
@@ -477,6 +504,7 @@ final class VerticalDial extends View {
     }
 
     private void animateGrid() {
+        restartNetworkScroll();
         expand.cancel();
         float target = zone == GRID ? 1f : 0f;
         if (animate) {
@@ -646,14 +674,59 @@ final class VerticalDial extends View {
         canvas.restore();
     }
 
+    void setNetworkLabel(String label) {
+        if (networkLabel.equals(label)) return;
+        networkLabel = label;
+        networkPreview = TextUtils.ellipsize(label, networkPaint, LABEL_WIDTH, TextUtils.TruncateAt.END).toString();
+        networkOverflow = networkPaint.measureText(label) - LABEL_WIDTH;
+        if (zone == BAR && cursor == 0) setContentDescription(label);
+        restartNetworkScroll();
+        invalidate();
+    }
+
+    // One pass on Home entry, network change or Wi-Fi focus. Sleep through both pauses.
+    private void restartNetworkScroll() {
+        removeCallbacks(redrawNetwork);
+        removeCallbacks(finishNetworkScroll);
+        scrollStart = 0;
+        if (animate && networkOverflow > 0 && zone != GRID && getWindowVisibility() == VISIBLE) {
+            scrollStart = SystemClock.uptimeMillis() + 1800;
+            postDelayed(redrawNetwork, 1800);
+            postDelayed(finishNetworkScroll, 1800 + networkScrollDuration() + 1200);
+        }
+    }
+
+    private long networkScrollDuration() {
+        return Math.max(900, Math.round(networkOverflow * 25));
+    }
+
+    private void drawNetworkLabel(boolean active) {
+        float x = TOOLS_X + LABEL_X;
+        float baseline = TOOLS_Y + (TOOL_SIZE - networkPaint.ascent() - networkPaint.descent()) / 2;
+        networkPaint.setColor(faded(active ? Color.BLACK : Color.WHITE));
+        long elapsed = SystemClock.uptimeMillis() - scrollStart;
+        if (scrollStart == 0 || elapsed < 0) {
+            canvas.drawText(networkPreview, x, baseline, networkPaint);
+            return;
+        }
+        float duration = networkScrollDuration();
+        float distance = networkOverflow * Math.min(1f, elapsed / duration);
+        canvas.save();
+        canvas.clipRect(x, TOOLS_Y, x + LABEL_WIDTH, TOOLS_Y + TOOL_SIZE);
+        canvas.drawText(networkLabel, x - distance, baseline, networkPaint);
+        canvas.restore();
+        if (elapsed < duration) postInvalidateOnAnimation();
+    }
+
     private void drawHome() {
         text(getResources().getString(R.string.elengi_name), 60, 68, 26, 125, Color.WHITE, true);
         for (int i = 0; i < buttons.length; i++) {
             boolean active = zone == BAR && cursor == i;
-            panel(TOOLS_X + TOOL_STEP * i, TOOLS_Y, TOOL_SIZE, TOOL_SIZE, TOOL_SIZE / 2f,
+            panel(toolX(i), TOOLS_Y, i == 0 ? WIFI_WIDTH : TOOL_SIZE, TOOL_SIZE, TOOL_SIZE / 2f,
                     active ? Color.WHITE : 0x1bffffff);
             toolIcons[i].setTint(active ? Color.BLACK : Color.WHITE);
             toolIcons[i].draw(canvas);
+            if (i == 0) drawNetworkLabel(active);
         }
         drawClock();
         if (order.isEmpty()) return;

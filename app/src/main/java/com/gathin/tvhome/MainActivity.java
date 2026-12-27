@@ -3089,13 +3089,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 WifiInfo info = wm != null ? wm.getConnectionInfo() : null;
                 String ssid = info != null ? info.getSSID() : null;
                 flame = info != null ? Math.max(1, Math.min(4, WifiManager.calculateSignalLevel(info.getRssi(), 5))) : 3;
-                if (ssid != null) {
-                    ssid = ssid.replace("\"", "").trim();
-                    if (!ssid.isEmpty() && !ssid.contains("unknown") && !ssid.equals("0x")) text = ssid;
+                if (ssid != null && !WifiManager.UNKNOWN_SSID.equals(ssid) && !"0x".equals(ssid)) {
+                    if (ssid.length() >= 2 && ssid.startsWith("\"") && ssid.endsWith("\""))
+                        ssid = ssid.substring(1, ssid.length() - 1);
+                    if (!ssid.trim().isEmpty()) text = ssid;
                 }
             }
         } catch (Exception ignored) {
         }
+        if (dial != null) dial.setNetworkLabel(text);
         // With a VPN app configured, a VPN that is down matters too: show a red "VPN off" capsule then.
         boolean vpnDown = !vpn && online && !vpnApp.isEmpty();
         if (vpnPill) updateVpnPill(vpn);
